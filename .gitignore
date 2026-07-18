@@ -6,3 +6,4 @@ dist-ssr
 .env.local
 
 .claude/settings.local.json
+*.tsbuildinfo
