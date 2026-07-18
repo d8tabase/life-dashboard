@@ -2,9 +2,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { subDays } from 'date-fns';
 import { DashboardData } from '@/lib/dashboard/types';
 import { generateMockData } from '@/lib/dashboard/mockData';
-import { getTokens } from '@/lib/dashboard/storage';
+import { getTokens, setTokens } from '@/lib/dashboard/storage';
 import { fetchTogglSessions, fetchTogglWeekSummary } from '@/lib/dashboard/toggl';
-import { fetchFitbitActivity, fetchFitbitSleep, fetchFitbitWeekActivity } from '@/lib/dashboard/fitbit';
+import {
+  fetchFitbitActivity,
+  fetchFitbitSleep,
+  fetchFitbitWeekActivity,
+  refreshFitbitToken,
+  FitbitAuthError,
+} from '@/lib/dashboard/fitbit';
 import { fetchOuraSleep, fetchOuraWeekSleep } from '@/lib/dashboard/oura';
 
 async function loadDashboard(): Promise<DashboardData> {
@@ -34,12 +40,30 @@ async function loadDashboard(): Promise<DashboardData> {
   }
 
   if (tokens.fitbitAccessToken) {
-    try {
-      const [activity, sleep, weekActivity] = await Promise.all([
-        fetchFitbitActivity(tokens.fitbitAccessToken, now),
-        fetchFitbitSleep(tokens.fitbitAccessToken, now),
-        fetchFitbitWeekActivity(tokens.fitbitAccessToken, weekDates),
+    const fetchAll = (accessToken: string) =>
+      Promise.all([
+        fetchFitbitActivity(accessToken, now),
+        fetchFitbitSleep(accessToken, now),
+        fetchFitbitWeekActivity(accessToken, weekDates),
       ]);
+
+    try {
+      let results;
+      try {
+        results = await fetchAll(tokens.fitbitAccessToken);
+      } catch (err) {
+        // Fitbit access tokens expire after 8h; refresh once and retry
+        if (!(err instanceof FitbitAuthError) || !tokens.fitbitRefreshToken || !tokens.fitbitClientId) {
+          throw err;
+        }
+        const refreshed = await refreshFitbitToken(tokens.fitbitClientId, tokens.fitbitRefreshToken);
+        setTokens({
+          fitbitAccessToken: refreshed.access_token,
+          fitbitRefreshToken: refreshed.refresh_token,
+        });
+        results = await fetchAll(refreshed.access_token);
+      }
+      const [activity, sleep, weekActivity] = results;
       data.today.activity = activity;
       data.today.sleep = sleep;
       data.week.activity = weekActivity;

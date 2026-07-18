@@ -77,8 +77,38 @@ export async function exchangeFitbitCode(
   return res.json();
 }
 
+export class FitbitAuthError extends Error {}
+
+export async function refreshFitbitToken(
+  clientId: string,
+  refreshToken: string
+): Promise<{ access_token: string; refresh_token: string }> {
+  const body = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+    client_id: clientId,
+  });
+
+  const res = await fetch(FITBIT_TOKEN, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new FitbitAuthError(`Fitbit token refresh failed: ${text}`);
+  }
+
+  return res.json();
+}
+
 function authHeader(accessToken: string): HeadersInit {
   return { Authorization: `Bearer ${accessToken}` };
+}
+
+function checkAuth(res: Response): void {
+  if (res.status === 401) throw new FitbitAuthError('Fitbit access token expired');
 }
 
 export async function fetchFitbitActivity(accessToken: string, date: Date): Promise<DailyActivity> {
@@ -86,6 +116,7 @@ export async function fetchFitbitActivity(accessToken: string, date: Date): Prom
   const res = await fetch(`${FITBIT_API}/1/user/-/activities/date/${dateStr}.json`, {
     headers: authHeader(accessToken),
   });
+  checkAuth(res);
   if (!res.ok) throw new Error('Failed to fetch Fitbit activity');
   const data = await res.json();
   const summary = data.summary;
@@ -104,6 +135,7 @@ export async function fetchFitbitSleep(accessToken: string, date: Date): Promise
   const res = await fetch(`${FITBIT_API}/1.2/user/-/sleep/date/${dateStr}.json`, {
     headers: authHeader(accessToken),
   });
+  checkAuth(res);
   if (!res.ok) throw new Error('Failed to fetch Fitbit sleep');
   const data = await res.json();
   const main = data.sleep?.[0];
